@@ -2168,38 +2168,10 @@ let shufQ=false,sel=new Set(),size=0,Q=[],n=0,last=null,t0=0,tick=null,live=fals
 const L='ABCDEFGHIJKLMNOPQ';
 function clock(){const s=Math.floor((Date.now()-t0)/1000),t=String(Math.floor(s/60)).padStart(2,'0')+':'+String(s%60).padStart(2,'0');$('tm').textContent='Time '+t;const nt=$('nbtime');if(nt)nt.textContent=t}
 function pool(){return D.filter(x=>sel.has(G.indexOf(x.g)))}
-
-function globe(cv){
- if(!cv)return;const ctx=cv.getContext('2d'),dpr=Math.min(window.devicePixelRatio||1,2),still=window.matchMedia&&matchMedia('(prefers-reduced-motion: reduce)').matches;
- const hh=(x,y,z)=>{const s=Math.sin(x*127.1+y*311.7+z*74.7)*43758.5453;return s-Math.floor(s)};
- const vn=(x,y,z)=>{const xi=Math.floor(x),yi=Math.floor(y),zi=Math.floor(z),xf=x-xi,yf=y-yi,zf=z-zi,u=xf*xf*(3-2*xf),v=yf*yf*(3-2*yf),w=zf*zf*(3-2*zf);let r=0;for(let a=0;a<2;a++)for(let b=0;b<2;b++)for(let c=0;c<2;c++)r+=hh(xi+a,yi+b,zi+c)*(a?u:1-u)*(b?v:1-v)*(c?w:1-w);return r};
- const P=[],N=2600,ga=Math.PI*(3-Math.sqrt(5));
- for(let i=0;i<N;i++){const y=1-2*(i+.5)/N,r=Math.sqrt(1-y*y),t=ga*i,x=Math.cos(t)*r,z=Math.sin(t)*r;const nv=vn(x*2.1+5,y*2.1+5,z*2.1+5)*.65+vn(x*4.6+9,y*4.6+9,z*4.6+9)*.35;P.push([x,y,z,nv>.52?1:0])}
- const ll=(la,lo)=>{la*=Math.PI/180;lo*=Math.PI/180;return[Math.cos(la)*Math.sin(lo),Math.sin(la),Math.cos(la)*Math.cos(lo)]};
- const pairs=[[ll(40,-74),ll(51,0)],[ll(51,0),ll(28,77)],[ll(28,77),ll(1,104)],[ll(-23,-46),ll(40,-74)],[ll(41,44),ll(30,31)],[ll(35,139),ll(-33,151)]];
- const tilt=.38,ct=Math.cos(tilt),st=Math.sin(tilt);let W=0,H=0,R=0;
- function size(){const w=cv.clientWidth,h=cv.clientHeight;if(!w||!h)return;W=w;H=h;cv.width=w*dpr;cv.height=h*dpr;ctx.setTransform(dpr,0,0,dpr,0,0);R=Math.min(w*.5,h)*.46}
- function pr(v,a){const c=Math.cos(a),s=Math.sin(a),x=v[0]*c+v[2]*s,z=-v[0]*s+v[2]*c;return[x,v[1]*ct-z*st,v[1]*st+z*ct]}
- function draw(t){
-  if(!W)size();if(!W)return;const a=still?.9:t*.00018,cx=W/2,cy=H/2;ctx.clearRect(0,0,W,H);
-  const g=ctx.createRadialGradient(cx,cy,R*.6,cx,cy,R*1.5);g.addColorStop(0,'rgba(90,160,255,.30)');g.addColorStop(1,'rgba(90,160,255,0)');ctx.fillStyle=g;ctx.fillRect(0,0,W,H);
-  const b=ctx.createRadialGradient(cx-R*.3,cy-R*.35,R*.1,cx,cy,R);b.addColorStop(0,'rgba(40,86,140,.55)');b.addColorStop(1,'rgba(10,28,52,.85)');ctx.fillStyle=b;ctx.beginPath();ctx.arc(cx,cy,R,0,7);ctx.fill();
-  for(const p of P){const q=pr(p,a);if(q[2]<-.05)continue;const al=Math.max(.08,q[2]);ctx.fillStyle=p[3]?`rgba(170,210,255,${.25+.75*al})`:`rgba(110,160,220,${.10+.22*al})`;const r=p[3]?1.5:.9;ctx.fillRect(cx+q[0]*R-r/2,cy-q[1]*R-r/2,r,r)}
-  ctx.lineWidth=1.4;
-  pairs.forEach((pa,k)=>{const A=pa[0],B=pa[1],om=Math.acos(Math.min(1,A[0]*B[0]+A[1]*B[1]+A[2]*B[2])),so=Math.sin(om),M=26,pts=[];
-   for(let i=0;i<=M;i++){const u=i/M,f1=Math.sin((1-u)*om)/so,f2=Math.sin(u*om)/so,lift=1+.22*Math.sin(Math.PI*u),v=[(A[0]*f1+B[0]*f2)*lift,(A[1]*f1+B[1]*f2)*lift,(A[2]*f1+B[2]*f2)*lift];pts.push(pr(v,a))}
-   ctx.strokeStyle='rgba(212,160,0,.55)';ctx.beginPath();let on=false;pts.forEach(q=>{const x=cx+q[0]*R,y=cy-q[1]*R;if(q[2]>0){on?ctx.lineTo(x,y):ctx.moveTo(x,y);on=true}else on=false});ctx.stroke();
-   const u=((t*.00022)+k*.17)%1,i=Math.min(M,Math.floor(u*M)),q=pts[i];if(q&&q[2]>0){ctx.fillStyle='#ffd45a';ctx.beginPath();ctx.arc(cx+q[0]*R,cy-q[1]*R,2.6,0,7);ctx.fill()}
-  });
- }
- function loop(t){if(!cv.isConnected)return;draw(t);requestAnimationFrame(loop)}
- window.addEventListener('resize',()=>{W=0});
- still?draw(0):requestAnimationFrame(loop);
-}
 function home(){
  nbOff();document.body.classList.remove('inq');live=false;clearInterval(tick);cur=null;Q=[];$('h1').textContent='RxQuizz';$('h2').textContent='';$('tm').textContent='';$('mk').hidden=true;$('hm').hidden=true;$('ft').innerHTML='<span>Choose a quiz to begin</span>';
- $('app').innerHTML=`<div class="card"><div style="margin:0 0 14px;border-radius:6px;overflow:hidden;background:linear-gradient(#0c2342,#16365c)"><canvas id="gl" style="display:block;width:100%;height:210px"></canvas></div><h2 style="margin-top:0">Choose a quiz</h2><p>Each quiz has its own questions and focuses.</p>${Object.entries(QUIZZES).map(([id,z])=>{const gs=[...new Set(z.D.map(x=>x.g))];return `<p><button class="bt qz" data-id="${id}" style="display:block;width:100%;text-align:left;padding:14px 16px"><span style="font-size:18px">${E(z.name)}</span><br><span style="font-weight:normal;font-size:14px">${z.D.length} questions &middot; ${gs.length} clinical focus${gs.length===1?'':'es'}</span></button></p>`}).join('')}</div>`;
- document.querySelectorAll('.qz').forEach(b=>b.onclick=()=>openQuiz(b.dataset.id));globe($('gl'));
+ $('app').innerHTML=`<div class="card"><h2 style="margin-top:0">Choose a quiz</h2><p>Each quiz has its own questions and focuses.</p>${Object.entries(QUIZZES).map(([id,z])=>{const gs=[...new Set(z.D.map(x=>x.g))];return `<p><button class="bt qz" data-id="${id}" style="display:block;width:100%;text-align:left;padding:14px 16px"><span style="font-size:18px">${E(z.name)}</span><br><span style="font-weight:normal;font-size:14px">${z.D.length} questions &middot; ${gs.length} clinical focus${gs.length===1?'':'es'}</span></button></p>`}).join('')}</div>`;
+ document.querySelectorAll('.qz').forEach(b=>b.onclick=()=>openQuiz(b.dataset.id));
 }
 function openQuiz(id){
  ensure(1);
