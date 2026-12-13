@@ -2174,7 +2174,7 @@ function home(){
  document.querySelectorAll('.qz').forEach(b=>b.onclick=()=>openQuiz(b.dataset.id));
 }
 function openQuiz(id){
- document.body.classList.add('inq');cur=id;D=QUIZZES[id].D;G=[];D.forEach(x=>{if(!G.includes(x.g))G.push(x.g)});cnt=G.map(g=>D.filter(x=>x.g===g).length);sel=new Set(G.map((_,k)=>k));Q=[];last=null;
+ document.body.classList.add('inq');cur=id;D=QUIZZES[id].D;G=[];D.forEach(x=>{if(!G.includes(x.g))G.push(x.g)});cnt=G.map(g=>D.filter(x=>x.g===g).length);sel=new Set();Q=[];last=null;
  $('h1').textContent=QUIZZES[id].name;setup();
 }
 function goHome(){if(live&&Q.some(x=>x.a!==null)&&!confirm('Leave this block? Your progress in it will be lost.'))return;home()}
