@@ -48,7 +48,7 @@ html,body{max-width:100%;overflow-x:hidden}
 .hd{flex-wrap:wrap;padding:8px 10px;gap:6px 10px;font-size:13px}
 .hd b{flex:1 1 auto;min-width:0;font-size:14px}
 #h2{flex:none;white-space:nowrap}
-.hd .r{flex:1 1 100%;flex-wrap:wrap;gap:6px;justify-content:flex-start}
+.hd .r{flex:0 1 auto;flex-wrap:wrap;gap:6px;justify-content:flex-end;margin-left:auto}
 .hd .r .bt,.ft .bt{padding:5px 10px;font-size:14px}
 #usr{margin-left:auto}
 .ft{padding:8px 10px}
@@ -2174,10 +2174,20 @@ function home(){
  document.querySelectorAll('.qz').forEach(b=>b.onclick=()=>openQuiz(b.dataset.id));
 }
 function openQuiz(id){
+ ensure(1);
  document.body.classList.add('inq');cur=id;D=QUIZZES[id].D;G=[];D.forEach(x=>{if(!G.includes(x.g))G.push(x.g)});cnt=G.map(g=>D.filter(x=>x.g===g).length);sel=new Set();Q=[];last=null;
  $('h1').textContent=QUIZZES[id].name;setup();
 }
-function goHome(){if(live&&Q.some(x=>x.a!==null)&&!confirm('Leave this block? Your progress in it will be lost.'))return;home()}
+let hl=0,skipC=false;
+function ensure(l){while(hl<l){history.pushState({rx:hl+1},'');hl++}}
+function goHome(){if(live&&Q.some(x=>x.a!==null)&&!confirm('Leave this block? Your progress in it will be lost.'))return;if(hl>0){skipC=true;history.go(-hl)}else home()}
+window.addEventListener('popstate',e=>{
+ const l=(e.state&&e.state.rx)||0,old=hl;
+ if(l>=old){hl=l;return}
+ if(!skipC&&old===2&&live&&Q.some(x=>x.a!==null)&&!confirm('Leave this block? Your progress in it will be lost.')){history.forward();return}
+ skipC=false;hl=l;
+ if(l===0||!cur)home();else setup();
+});
 function setup(){
  nbOff();live=false;clearInterval(tick);$('h2').textContent='';$('tm').textContent='';$('mk').hidden=true;$('hm').hidden=false;$('ft').innerHTML='<span>Tutor mode: answers and explanations show immediately</span>';
  $('app').innerHTML=`<div class="card"><h2 style="margin-top:0">Create block</h2><p>Questions per block</p><div class="sg">${[0,10,25,40,100].map(v=>`<button data-v="${v}" class="${size===v?'on':''}">${v||'All'}</button>`).join('')}</div>
@@ -2191,6 +2201,7 @@ function setup(){
  $('all').onclick=()=>all(1);$('none').onclick=()=>all(0);$('sq').onchange=e=>{shufQ=e.target.checked};$('go').onclick=()=>start(pool(),size);u();
 }
 function start(p,lim,re){
+ ensure(2);
  if(!re)last={p,lim};
  let a=p.map((x,i)=>({...x,o:x.ns?[...x.ns]:sh([x.c,...x.w]),a:null,m:false,i,hl:null,st:null,note:''}));if(lim&&a.length>lim){a=sh(a).slice(0,lim);if(!shufQ)a.sort((u,v)=>u.i-v.i)}else if(shufQ)sh(a);
  Q=a;n=0;t0=Date.now();clearInterval(tick);tick=setInterval(clock,1000);clock();live=true;$('mk').hidden=false;show();
@@ -2318,7 +2329,7 @@ function end(){
  $('app').innerHTML=`<div class="card"><h2 style="margin-top:0">Score: ${ok.length} / ${Q.length} (${Math.round(100*ok.length/Q.length)}%)</h2><p>${done.length} answered (${done.length?Math.round(100*ok.length/done.length):0}% correct), ${Q.length-done.length} unanswered. ${$('tm').textContent}</p>${miss.length?'<p><b>Review these focuses</b></p>'+Object.entries(by).sort((a,b)=>b[1]-a[1]).map(([g,c])=>`<p style="margin:3px 0">${c} missed: ${E(g)}</p>`).join(''):''}
  <p>${miss.length?'<button class="bt" id="rm">Retry '+miss.length+' missed</button> ':''}<button class="bt" id="ag">New block</button> <button class="bt" id="rv">Review items</button> <button class="bt" id="bk">Change focuses</button></p></div>`;
  if(miss.length)$('rm').onclick=()=>start(miss.slice(),0,true);
- $('ag').onclick=()=>start(last.p,last.lim);$('bk').onclick=setup;$('rv').onclick=()=>{live=true;$('mk').hidden=false;n=0;show()};
+ $('ag').onclick=()=>start(last.p,last.lim);$('bk').onclick=()=>{if(hl>1)history.back();else setup()};$('rv').onclick=()=>{live=true;$('mk').hidden=false;n=0;show()};
 }
 $('mk').onclick=()=>{Q[n].m=!Q[n].m;show()};$('hm').onclick=goHome;
 document.addEventListener('keydown',e=>{if(!live||!Q.length||e.target.tagName==='TEXTAREA')return;const k='abcdef123456'.indexOf(e.key.toLowerCase());if(k>=0){if(k%6<Q[n].o.length)pick(k%6)}else if(e.key==='ArrowRight'&&n<Q.length-1){n++;show()}else if(e.key==='ArrowLeft'&&n>0){n--;show()}});
