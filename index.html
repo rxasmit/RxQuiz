@@ -160,6 +160,16 @@ body.nbme.nbz3 .nb-nav li{font-size:19px;height:32px}
 .nb-panel{width:100%;top:62px;bottom:54px}
 }
 .quiz-data{max-width:100%;overflow:auto;margin:12px 0 18px}.quiz-data table{border-collapse:collapse;font-size:.9em;line-height:1.35}.quiz-data td,.quiz-data th{border:1px solid #879aaa;padding:7px 11px;text-align:left}.quiz-data thead{background:#dbe6f2;color:#16365c}.inv .quiz-data thead{background:#25384b;color:white}.quiz-data tbody th{font-weight:500}
+.anatomy summary.bt{padding:14px 16px;cursor:pointer;font-size:18px;list-style:none}
+.anatomy summary::-webkit-details-marker{display:none}
+.anatomy summary:before{content:"";float:right;width:9px;height:9px;border:solid currentColor;border-width:0 2px 2px 0;transform:rotate(45deg);margin:8px 3px 0 14px}
+.anatomy[open] summary:before{transform:rotate(225deg);margin-top:13px}
+.anatomy small{display:block;font-size:14px;font-weight:400}
+.anatomy summary:focus-visible{outline:3px solid #d4a000}
+.subquizzes{border-left:3px solid #acc4dd;padding-left:12px}
+.subquizzes p{margin:8px 0}
+.subquizzes .qz{background:#eef3f8;color:#16365c;border-color:#b5c6da}
+.subquizzes .qz:hover{background:#dbe6f2}
 </style></head><body>
 <div class="hd"><b id="h1">RxQuizz</b><span id="h2"></span><span class="r"><span id="tm"></span><button class="bt g" id="mk" hidden>Mark</button><button class="bt g" id="hm" hidden>All quizzes</button><span id="usr" hidden><img id="av" alt="" referrerpolicy="no-referrer"><span id="un"></span><button class="bt g" id="so">Sign out</button></span></span></div>
 <div id="login"><div class="ac">
@@ -2325,9 +2335,12 @@ const L='ABCDEFGHIJKLMNOPQ';
 function clock(){const s=Math.floor((Date.now()-t0)/1000),t=String(Math.floor(s/60)).padStart(2,'0')+':'+String(s%60).padStart(2,'0');$('tm').textContent='Time '+t;const nt=$('nbtime');if(nt)nt.textContent=t}
 function pool(){return D.filter(x=>sel.has(G.indexOf(x.g)))}
 
+const quizCard=([id,z])=>{const gs=[...new Set(z.D.map(x=>x.g))];return `<p><button class="bt qz" data-id="${id}" style="display:block;width:100%;text-align:left;padding:14px 16px"><span style="font-size:18px">${E(z.name)}</span><br><span style="font-weight:normal;font-size:14px">${z.topic?E(z.topic)+' &middot; ':''}${z.D.length} questions &middot; ${gs.length} clinical focus${gs.length===1?'':'es'}</span></button></p>`};
+const anatomyIds=['thorax', 'headneck', 'headneckchapter', 'abdomen', 'pelvis'];
 function home(){
+ const returnToAnatomy=anatomyIds.includes(cur);
  nbOff();document.body.classList.remove('inq');live=false;clearInterval(tick);cur=null;Q=[];$('h1').textContent='RxQuizz';$('h2').textContent='';$('tm').textContent='';$('mk').hidden=true;$('hm').hidden=true;$('ft').innerHTML='<span>Choose a quiz to begin</span>';
- $('app').innerHTML=`<div class="card"><h2 style="margin-top:0">Choose a quiz</h2><p>Each quiz has its own questions and focuses.</p>${Object.entries(QUIZZES).map(([id,z])=>{const gs=[...new Set(z.D.map(x=>x.g))];return `<p><button class="bt qz" data-id="${id}" style="display:block;width:100%;text-align:left;padding:14px 16px"><span style="font-size:18px">${E(z.name)}</span><br><span style="font-weight:normal;font-size:14px">${z.topic?E(z.topic)+' &middot; ':''}${z.D.length} questions &middot; ${gs.length} clinical focus${gs.length===1?'':'es'}</span></button></p>`}).join('')}</div>`;
+ $('app').innerHTML=`<div class="card"><h2 style="margin-top:0">Choose a quiz</h2><p>Each quiz has its own questions and focuses.</p><details class="anatomy" ${returnToAnatomy?'open':''}><summary class="bt"><span>Clinical Anatomy</span><small>${anatomyIds.length} quizzes &middot; ${anatomyIds.reduce((sum,id)=>sum+QUIZZES[id].D.length,0)} questions</small></summary><div class="subquizzes">${anatomyIds.map(id=>quizCard([id,QUIZZES[id]])).join('')}</div></details>${Object.entries(QUIZZES).filter(([id])=>!anatomyIds.includes(id)).map(quizCard).join('')}</div>`;
  document.querySelectorAll('.qz').forEach(b=>b.onclick=()=>openQuiz(b.dataset.id));
 }
 function openQuiz(id){
