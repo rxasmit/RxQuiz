@@ -2578,16 +2578,59 @@ function reveal(){
  const [a,b]=(x.d||x.e||'').split('##'),oc=x.ob===''?'':(x.ob||b||'Focus: '+x.g);
  $('ex').innerHTML=`<div class="ex"><h3>${x.a===null?'Unanswered':r?'Correct':'Incorrect'}. Correct answer: ${L[x.o.indexOf(x.c)]}. ${E(x.c)}</h3><p class="t">Explanation</p>${a.split('\n').filter(Boolean).map(p=>{const m=p.match(/^(Why the other options are wrong:|Meaning of the terms:)\s*([\s\S]*)$/);return m?`<p style="margin:0 0 9px"><b>${m[1]}</b> ${E(m[2])}</p>`:`<p style="margin:0 0 9px">${E(p)}</p>`}).join('')}${oc?`<div class="o"><b>Educational objective:</b> ${E(oc.replace(/^Educational objective:\s*/,''))}</div>`:''}</div>`;
 }
+function blockReport(ended){
+ const name=QUIZZES[cur].name, mode=exam?'Assessment':'Tutor';
+ const rows=new Map(), totals=[0,0,0];
+ const items=Q.map((x,i)=>{
+  const status=x.a===null?2:x.o[x.a]===x.c?0:1;
+  if(!rows.has(x.g))rows.set(x.g,[0,0,0]);
+  rows.get(x.g)[status]++;totals[status]++;
+  const [why,extra]=(x.d||x.e||'').split('##');
+  const objective=x.ob===''?'':x.ob||extra;
+  const img=/^data:image\/(png|jpeg);base64,[A-Za-z0-9+/=]+$/.test(x.img||'')?'<img alt="Question '+(i+1)+' illustration" src="'+x.img+'">':'';
+  return `<article><h3>${i+1}. ${E(x.g)} · <span class="s${status}">${['Correct','Incorrect','Unanswered'][status]}</span>${x.m?' · Marked':''}</h3>
+  ${x.pre?'<p>'+E(x.pre)+'</p>':''}<p><strong>${E(x.q)}</strong></p>${img}${x.dataTable?renderData(x.dataTable):''}
+  <ol type="A">${x.o.map((v,k)=>'<li>'+E(v)+(k===x.a?' <b> — Your answer</b>':'')+(v===x.c?' <b class="s0"> — Correct answer</b>':'')+'</li>').join('')}</ol>
+  ${why?'<div class="why">'+E(why)+'</div>':''}${objective?'<p>'+E(objective)+'</p>':''}</article>`;
+ }).join('');
+ const [right,wrong,blank]=totals;
+ return `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+ <title>RxQuizz · ${E(name)} · Block report</title><style>
+ body{font:16px/1.5 system-ui,sans-serif;color:#203448;max-width:860px;margin:auto;padding:4%;overflow-wrap:anywhere}
+ h1,h2,h3{color:#16365c;line-height:1.25;break-after:avoid}h1{margin:12px 0}header{border-top:5px solid #16365c;padding-top:16px}
+ button{background:#16365c;color:white;border:none;border-radius:5px;padding:10px 15px;font:inherit;cursor:pointer}
+ table{width:100%;border-collapse:collapse;font-size:.93em}th,td{text-align:left;border:1px solid #bdccd8;padding:6px}th,.why{background:#eef4f8}
+ article{margin-top:24px;border-top:1px solid #bdccd8}.why{white-space:pre-line;padding:12px;border-left:3px solid #245987}
+ .s0{color:#116340}.s1{color:#a22f21}.s2{color:#795407}img{max-width:100%;max-height:320px}li{margin-bottom:5px}
+ @media print{button{display:none}body{font-size:10.5pt;padding:0}article,tr,img{break-inside:avoid}}
+ </style><body><header>RxQuizz · ${mode} · ${E(new Date(ended).toLocaleString())}
+ <h1>${E(name)}</h1><h2>Score ${right} / ${Q.length} (${Math.round(100*right/Q.length)}%)</h2>
+ <p>${right} correct · ${wrong} incorrect · ${blank} unanswered · ${E($('tm').textContent)}</p>
+ <button onclick="window.print()">Print / Save as PDF</button></header>
+ <h2>Results by focus</h2><table><thead><tr><th>Focus</th><th>Correct</th><th>Incorrect</th><th>Skipped</th></tr></thead><tbody>
+ ${Array.from(rows,([g,counts])=>'<tr><td>'+E(g)+'</td>'+counts.map(v=>'<td>'+v+'</td>').join('')+'</tr>').join('')}</tbody></table>
+ <h2>Question review</h2>${items}</body></html>`;
+}
+function saveReport(ended){
+ if(live||testing()||!Q.length||!cur)return;
+ const link=document.createElement('a');
+ const url=URL.createObjectURL(new Blob([blockReport(ended)],{type:'text/html;charset=utf-8'}));
+ link.href=url;link.download='RxQuizz-'+cur+'-'+(exam?'Assessment':'Tutor')+'-'+new Date(ended).toISOString().slice(0,19).replace(/:/g,'-')+'.html';
+ document.body.appendChild(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),60000);
+}
+
 function end(){
  if(testing()){
   const left=Q.filter(x=>x.a===null).length;
   if(!confirm('Submit assessment? '+(Q.length-left)+' of '+Q.length+' answered.'+(left?' '+left+' unanswered will count as incorrect.':'')+' You cannot change answers after submission.'))return;
   finishedAt=Date.now();submitted=true;clock();
  }
+ const ended=finishedAt||Date.now();clock();
  nbOff();live=false;clearInterval(tick);const done=Q.filter(x=>x.a!==null),ok=done.filter(x=>x.o[x.a]===x.c),miss=Q.filter(x=>x.a===null?submitted:x.o[x.a]!==x.c),by={};miss.forEach(x=>by[x.g]=(by[x.g]||0)+1);
  $('mk').hidden=true;$('h2').textContent='Block summary';$('ft').innerHTML='<span></span>';
- $('app').innerHTML=`<div class="card"><h2 style="margin-top:0">Score: ${ok.length} / ${Q.length} (${Math.round(100*ok.length/Q.length)}%)</h2><p>${done.length} answered (${done.length?Math.round(100*ok.length/done.length):0}% correct), ${Q.length-done.length} unanswered. ${$('tm').textContent}</p>${miss.length?'<p><b>Review these focuses</b></p>'+Object.entries(by).sort((a,b)=>b[1]-a[1]).map(([g,c])=>`<p style="margin:3px 0">${c} missed: ${E(g)}</p>`).join(''):''}
+ $('app').innerHTML=`<div class="card"><h2 style="margin-top:0">Score: ${ok.length} / ${Q.length} (${Math.round(100*ok.length/Q.length)}%)</h2><p>${done.length} answered (${done.length?Math.round(100*ok.length/done.length):0}% correct), ${Q.length-done.length} unanswered. ${$('tm').textContent}</p><p><button class="bt" id="saveReport">Save report</button> <small>Offline HTML · Includes answers and explanations</small></p>${miss.length?'<p><b>Review these focuses</b></p>'+Object.entries(by).sort((a,b)=>b[1]-a[1]).map(([g,c])=>`<p style="margin:3px 0">${c} missed: ${E(g)}</p>`).join(''):''}
  <p>${miss.length?'<button class="bt" id="rm">Retry '+miss.length+' missed</button> ':''}<button class="bt" id="ag">New block</button> <button class="bt" id="rv">${submitted?'Review answers':'Review items'}</button> <button class="bt" id="bk">Change mode or focuses</button></p></div>`;
+ $('saveReport').onclick=()=>saveReport(ended);
  if(miss.length)$('rm').onclick=()=>start(miss.slice(),0,true);
  $('ag').onclick=()=>start(last.p,last.lim);$('bk').onclick=()=>{if(hl>1)history.back();else setup()};$('rv').onclick=()=>{live=true;$('mk').hidden=false;n=0;show()};
 }
