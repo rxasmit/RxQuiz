@@ -2800,4 +2800,165 @@ if(firebaseConfig.apiKey.startsWith('YOUR_')){
  if(isSignInWithEmailLink(auth,location.href)){let e='';try{e=localStorage.getItem('rxq_email')||''}catch(_){}e=e||prompt('Confirm your email address to finish signing in');
   if(e)try{await signInWithEmailLink(auth,e.trim(),location.href);try{localStorage.removeItem('rxq_email')}catch(_){}}catch(x){fail(x)}history.replaceState(null,'',location.pathname)}
 }catch(e){msg('Could not load Firebase. Check your internet connection, then reload.')}
-</script></body></html>
+</script><!-- RxQuizz · decorative field on the quiz picker only -->
+<style>
+#rx-field{position:fixed;right:0;top:0;height:100%;pointer-events:none;user-select:none;z-index:-1}
+@media print, (forced-colors:active){#rx-field{display:none}}
+</style>
+<canvas id="rx-field" hidden aria-hidden="true"></canvas>
+<script>
+(()=>{
+  const canvas=document.getElementById('rx-field'), ctx=canvas.getContext('2d');
+  if(!ctx) return;
+  const app=document.getElementById('app'), login=document.getElementById('login');
+  const still=matchMedia('(prefers-reduced-motion: reduce)');
+  const {sin,cos,PI,min,max}=Math, tau=2*PI, navy='#16365c';
+  let w,h,unit,scale,card,frame,previous,elapsed=0;
+  const ink=a=>'rgba(22,54,92,'+a+')';
+  function line(x,y,u,v){
+    ctx.moveTo(x,y);ctx.lineTo(u,v);
+  }
+  function square(x,y,s){
+    ctx.fillRect(x-s/2,y-s/2,s,s);
+  }
+  function glow(x,y,r,alpha){
+    const g=ctx.createRadialGradient(x,y,0,x,y,r);
+    g.addColorStop(0,ink(alpha));g.addColorStop(1,ink(0));
+    ctx.fillStyle=g;ctx.fillRect(x-r,y-r,2*r,2*r);
+  }
+
+  // Fine graph paper, with denser sampling inside the waveform strip.
+  function grid(t){
+    const d=unit,x0=w/2-Math.floor(w*.36/d)*d,y0=h/2-Math.floor(h*.34/d)*d;
+    ctx.lineWidth=.8;
+    ctx.beginPath();
+    for(let x=x0-Math.ceil(x0/d)*d;x<w;x+=d) line(x,0,x,h);
+    for(let y=y0-Math.ceil(y0/d)*d;y<h;y+=d) line(0,y,w,y);
+    ctx.strokeStyle=ink(.105);ctx.stroke();
+    ctx.beginPath();
+    for(let x=x0-3*d;x<w;x+=3*d) for(let y=y0-3*d;y<h;y+=3*d){
+      line(x-3,y,x+3,y);line(x,y-3,x,y+3);
+    }
+    ctx.strokeStyle=ink(.32);ctx.stroke();
+    if(w<290 || h<430) return;
+    const x=w-x0-(w<540?2:3)*d,y=y0-d;
+    ctx.fillStyle=ink(.04);ctx.fillRect(x,y,w-x,2*d);
+    ctx.beginPath();
+    for(let i=x;i<w;i+=d/4)line(i,y,i,y+2*d);
+    for(let i=1;i<8;i++)line(x,y+i*d/4,w,y+i*d/4);
+    ctx.strokeStyle=ink(.12);ctx.stroke();
+    ctx.beginPath();line(x,y,w,y);line(x,y+2*d,w,y+2*d);line(x,y,x,y+2*d);
+    ctx.strokeStyle=ink(.35);ctx.stroke();
+    ctx.fillStyle=ink(.76);square(x,y,5);square(x,y+2*d,5);
+    for(let k=0;k<3;k++){
+      ctx.beginPath();
+      for(let i=0;i<=w-x;i+=2){
+        const a=i/d,phase=2.8*a-t*.74+k*.39;
+        ctx.lineTo(x+i,y+d+d*(.5+.28*sin(a*1.27+t*.47))*sin(phase));
+      }
+      ctx.strokeStyle=ink(k===0?.6:.17);ctx.stroke();
+    }
+  }
+
+  // Project a continuous family of twisting loops onto the drawing plane.
+  // The same surface coordinates carry the small moving tracers.
+  function draw(t){
+    ctx.clearRect(0,0,w,h);
+    grid(t);
+    const r=min(w*.34,h*.30),cx=w*.5,cy=h*.515;
+    ctx.save();
+    ctx.translate(cx,cy);ctx.rotate(-.32);
+    glow(0,0,r*1.55,.055);
+    const tilt=.68+.13*sin(.32*t),ct=cos(tilt),st=sin(tilt);
+    const count=Math.round(min(132,max(58,r*.44)));
+    function loop(a,particles){
+      const ca=cos(a),sa=sin(a),phase=3*a-t*.38;
+      const radius=.73+.089*sin(phase)+.047*cos(2*a+t*.24);
+      const z=.24*sin(2*a+.4+t*.25), twist=.58+.22*cos(phase);
+      const width=.32+.065*cos(phase+.6);
+      ctx.beginPath();
+      const steps=particles?42:96;
+      for(let j=0;j<=steps;j++){
+        const b=tau*j/steps+(particles?t*.24:0),u=cos(b),v=sin(b);
+        const radial=radius+width*u,along=twist*v;
+        const x=r*(radial*ca-along*sa);
+        const y=r*((radial*sa+along*ca)*ct+(z+.37*v)*st);
+        if(particles) square(x,y,j%9?1.15:2.3);
+        else ctx.lineTo(x,y);
+      }
+      if(!particles){
+        ctx.strokeStyle=ink(.26+.13*cos(a-1.3)+.08*cos(phase));
+        ctx.lineWidth=.85;ctx.stroke();
+      }
+    }
+    for(let i=0;i<count;i++)loop(i*tau/count+t*.052,false);
+    ctx.fillStyle=ink(.6);
+    for(let i=0;i<16;i++)loop(i*tau/16+t*.09,true);
+
+    // Dotted streamlines fan out through the field beyond the central figure.
+    for(let k=-14;k<=14;k++){
+      const f=k/14;
+      ctx.fillStyle=ink(.48-.28*Math.abs(f));
+      const spacing=max(5.5,r*.027);
+      for(let j=-Math.ceil(w/spacing);j<=Math.ceil(w/spacing);j++){
+        const x=(j+(t*(1.9+.6*cos(f*4))%1))*spacing,a=x/r;
+        if(Math.abs(a)<.68) continue;
+        const v=Math.tanh(a*1.3);
+        const y=r*(f*(.21+.36*v*v)+.18*sin(a*2+f*2+t*.32)+.23*v);
+        square(x,y,min(1.55,(Math.abs(a)-.68)*2.7));
+      }
+    }
+    ctx.restore();
+    // Small, reproducible particle cloud with an orbiting core.
+    const px=w*.146,py=h*.837,spread=min(w*.11,h*.12);
+    glow(px,py,spread*1.45,.12);
+    ctx.strokeStyle=navy;ctx.fillStyle=navy;
+    for(let i=1;i<=Math.min(380,spread*3.6);i++){
+      const a=i*2.39996+t*(.09+.19*sin(i*43)),q=spread*(i*.754877%1)**1.4;
+      const x=px+cos(a)*q,y=py+sin(a)*q*.86;
+      ctx.globalAlpha=.22+.47*(.5+.5*sin(i+t*.55));
+      if(i%11===0)ctx.strokeRect(x-1.5,y-1.5,3,3);
+      else square(x,y,i%5?1.3:2);
+    }
+    ctx.globalAlpha=1;
+  }
+
+  function animate(now){
+    if(now-previous>=32){
+      elapsed+=min(now-previous,80)/1000;
+      previous=now;draw(elapsed);
+    }
+    frame=requestAnimationFrame(animate);
+  }
+  function layout(){
+    cancelAnimationFrame(frame);
+    const right=card?Math.ceil(card.getBoundingClientRect().right):0;
+    w=document.documentElement.clientWidth-right;
+    h=window.innerHeight;
+    canvas.hidden=!card || !login.hidden || w<180 || h<240;
+    canvas.style.width=w+'px';
+    if(canvas.hidden || document.hidden || !canvas.getClientRects().length)return;
+    scale=min(window.devicePixelRatio||1,2,Math.sqrt(2500000/(w*h)));
+    canvas.width=Math.round(w*scale);canvas.height=Math.round(h*scale);
+    ctx.setTransform(canvas.width/w,0,0,canvas.height/h,0,0);
+    unit=Math.round(max(22,min(42,w/24,h/20)));
+    draw(elapsed);
+    if(!still.matches){previous=performance.now();frame=requestAnimationFrame(animate)}
+  }
+  const size=new ResizeObserver(layout);
+  function sync(){
+    size.disconnect();
+    card=app.querySelector('.anatomy')?.closest('.card');
+    if(card)size.observe(card);
+    layout();
+  }
+  const changes=new MutationObserver(sync);
+  changes.observe(app,{childList:true});
+  changes.observe(login,{attributes:true,attributeFilter:['hidden']});
+  window.addEventListener('resize',layout);
+  document.addEventListener('visibilitychange',layout);
+  still.addEventListener('change',layout);
+  sync();
+})();
+</script>
+</body></html>
