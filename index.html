@@ -2802,13 +2802,65 @@ if(firebaseConfig.apiKey.startsWith('YOUR_')){
 }catch(e){msg('Could not load Firebase. Check your internet connection, then reload.')}
 </script><!-- RxQuizz · decorative field on the quiz picker only -->
 <style>
+/* Keep the picker column independent of the length of its nested labels. */
+#app>.rx-picker{width:361px;min-width:0;overflow-anchor:none}
+.rx-picker .subquizzes{display:flow-root}
+.rx-picker .anatomy summary:before{transition:transform .28s ease;transform-origin:65% 65%}
+.rx-picker .anatomy[open] summary:before{margin-top:8px}
+.rx-picker .anatomy.closing summary:before{transform:rotate(45deg)}
+@media(max-width:640px){#app>.rx-picker{width:353px}}
+html.rx-selecting{overflow-y:scroll}
+@supports(scrollbar-gutter:stable){html.rx-selecting{overflow-y:auto;scrollbar-gutter:stable}}
+@media(prefers-reduced-motion:reduce){.rx-picker .anatomy summary:before{transition:none}}
+
 #rx-field{position:fixed;right:0;top:0;height:100%;pointer-events:none;user-select:none;z-index:-1}
 @media print, (forced-colors:active){#rx-field{display:none}}
 </style>
 <canvas id="rx-field" hidden aria-hidden="true"></canvas>
 <script>
+// Native details retains keyboard activation, focus and the existing return-to-quiz behavior.
 (()=>{
-  const canvas=document.getElementById('rx-field'), ctx=canvas.getContext('2d');
+  const app=document.getElementById('app'), reduced=matchMedia('(prefers-reduced-motion: reduce)');
+  let running;
+  function setPicker(){
+    const panel=app.querySelector('.anatomy')?.closest('.card');
+    document.documentElement.classList.toggle('rx-selecting',!!panel);
+    if(panel)panel.classList.add('rx-picker');
+    if(running)running.finish();
+  }
+  new MutationObserver(setPicker).observe(app,{childList:true});
+  setPicker();
+  reduced.addEventListener('change',()=>running?.finish());
+  app.addEventListener('click',event=>{
+    const summary=event.target.closest('.anatomy > summary');
+    if(!summary || event.defaultPrevented || reduced.matches || !Element.prototype.animate)return;
+    event.preventDefault();
+    const details=summary.parentElement, list=details.querySelector('.subquizzes');
+    const opening=!details.open || details.classList.contains('closing');
+    const from=details.open?list.getBoundingClientRect().height:0;
+    running?.cancel();
+    details.open=true;
+    details.classList.toggle('closing',!opening);
+    list.style.overflow='hidden';
+    list.inert=!opening;
+    const to=opening?list.scrollHeight:0;
+    const animation=list.animate([{height:from+'px'},{height:to+'px'}],
+      {duration:320,easing:'cubic-bezier(.32,0,.18,1)',fill:'both'});
+    running=animation;
+    animation.onfinish=()=>{
+      if(running!==animation)return;
+      details.open=opening;
+      details.classList.remove('closing');
+      list.style.removeProperty('overflow');
+      list.inert=false;
+      running=null;
+      animation.cancel();
+    };
+  });
+})();
+
+(()=>{
+  const canvas=document.getElementById('rx-field'); let ctx=canvas.getContext('2d');
   if(!ctx) return;
   const app=document.getElementById('app'), login=document.getElementById('login');
   const still=matchMedia('(prefers-reduced-motion: reduce)');
@@ -2842,6 +2894,7 @@ if(firebaseConfig.apiKey.startsWith('YOUR_')){
     ctx.strokeStyle=ink(.32);ctx.stroke();
     if(w<290 || h<430) return;
     const x=w-x0-(w<540?2:3)*d,y=y0-d;
+    ctx.fillStyle=paper;ctx.fillRect(x,y,w-x,2*d);
     ctx.fillStyle=ink(.04);ctx.fillRect(x,y,w-x,2*d);
     ctx.beginPath();
     for(let i=x;i<w;i+=d/4)line(i,y,i,y+2*d);
@@ -2850,65 +2903,240 @@ if(firebaseConfig.apiKey.startsWith('YOUR_')){
     ctx.beginPath();line(x,y,w,y);line(x,y+2*d,w,y+2*d);line(x,y,x,y+2*d);
     ctx.strokeStyle=ink(.35);ctx.stroke();
     ctx.fillStyle=ink(.76);square(x,y,5);square(x,y+2*d,5);
-    for(let k=0;k<3;k++){
-      ctx.beginPath();
-      for(let i=0;i<=w-x;i+=2){
-        const a=i/d,phase=2.8*a-t*.74+k*.39;
-        ctx.lineTo(x+i,y+d+d*(.5+.28*sin(a*1.27+t*.47))*sin(phase));
-      }
-      ctx.strokeStyle=ink(k===0?.6:.17);ctx.stroke();
+    // The scrolling trace and ejection phase share a clock.
+    const beat=t*1.08;
+    ctx.beginPath();
+    for(let i=0;i<=w-x;i++){
+      const p=(beat+(w-x-i)/(d*4.3))%1;
+      const peak=(a,b)=>Math.exp(-(((p-a)/b)**2));
+      const v=.12*peak(.9,.035)-.14*peak(.06,.014)+.82*peak(.093,.016)-.3*peak(.13,.018)+.23*peak(.41,.066);
+      ctx.lineTo(x+i,y+d-d*v);
     }
+    ctx.strokeStyle=ink(.73);ctx.lineWidth=1.25;ctx.stroke();
   }
 
-  // Project a continuous family of twisting loops onto the drawing plane.
-  // The same surface coordinates carry the small moving tracers.
-  function draw(t){
-    ctx.clearRect(0,0,w,h);
-    grid(t);
-    const r=min(w*.34,h*.30),cx=w*.5,cy=h*.515;
-    ctx.save();
-    ctx.translate(cx,cy);ctx.rotate(-.32);
-    glow(0,0,r*1.55,.055);
-    const tilt=.68+.13*sin(.32*t),ct=cos(tilt),st=sin(tilt);
-    const count=Math.round(min(132,max(58,r*.44)));
-    function loop(a,particles){
-      const ca=cos(a),sa=sin(a),phase=3*a-t*.38;
-      const radius=.73+.089*sin(phase)+.047*cos(2*a+t*.24);
-      const z=.24*sin(2*a+.4+t*.25), twist=.58+.22*cos(phase);
-      const width=.32+.065*cos(phase+.6);
+  // Sample centre lines just once. Distances along them drive the vessel walls,
+  // transverse contours and moving blood particles.
+  const routes=new Map();
+  function route(d){
+    if(routes.has(d))return routes.get(d);
+    const path=document.createElementNS('http://www.w3.org/2000/svg','path');
+    path.setAttribute('d',d);
+    const length=path.getTotalLength(),n=Math.ceil(length/2);
+    const points=Array.from({length:n+1},(_,i)=>path.getPointAtLength(length*i/n));
+    const normals=points.map((p,i)=>{
+      const a=points[max(0,i-1)],b=points[min(n,i+1)],l=Math.hypot(b.x-a.x,b.y-a.y)||1;
+      return [(a.y-b.y)/l,(b.x-a.x)/l];
+    });
+    const sample=(u,offset=0)=>{
+      const pos=max(0,min(1,u))*n,i=min(n-1,Math.floor(pos)),f=pos-i;
+      const a=points[i],b=points[i+1],v=normals[i];
+      return [a.x+(b.x-a.x)*f+offset*v[0],a.y+(b.y-a.y)*f+offset*v[1]];
+    };
+    const result={length,n,sample};
+    routes.set(d,result);return result;
+  }
+  const paper='#e9edf1';
+  function stroke(d,color,width){
+    ctx.strokeStyle=color;ctx.lineWidth=width;ctx.stroke(typeof d==='string'?new Path2D(d):d);
+  }
+  function tube(d,r,open=true){
+    const {n,length,sample}=route(d);
+    const wall=new Path2D();
+    for(let i=0;i<=n;i++)wall.lineTo(...sample(i/n,-r));
+    for(let i=n;i>=0;i--)wall.lineTo(...sample(i/n,r));
+    wall.closePath();
+    ctx.fillStyle=paper;ctx.fill(wall);
+    ctx.save();ctx.clip(wall);
+    // Closely spaced lines at the edges give the vessels a rounded profile.
+    for(let j=-8;j<=8;j++){
+      const off=sin(j*PI/18);
       ctx.beginPath();
-      const steps=particles?42:96;
-      for(let j=0;j<=steps;j++){
-        const b=tau*j/steps+(particles?t*.24:0),u=cos(b),v=sin(b);
-        const radial=radius+width*u,along=twist*v;
-        const x=r*(radial*ca-along*sa);
-        const y=r*((radial*sa+along*ca)*ct+(z+.37*v)*st);
-        if(particles) square(x,y,j%9?1.15:2.3);
-        else ctx.lineTo(x,y);
-      }
-      if(!particles){
-        ctx.strokeStyle=ink(.26+.13*cos(a-1.3)+.08*cos(phase));
-        ctx.lineWidth=.85;ctx.stroke();
-      }
+      for(let i=0;i<=n;i+=2)ctx.lineTo(...sample(i/n,off*r));
+      ctx.strokeStyle=ink(.11+.24*off*off);ctx.lineWidth=.85;ctx.stroke();
+      ctx.strokeStyle=ink(.018+.052*(off+.3)**2);ctx.lineWidth=r*.205;ctx.stroke();
     }
-    for(let i=0;i<count;i++)loop(i*tau/count+t*.052,false);
-    ctx.fillStyle=ink(.6);
-    for(let i=0;i<16;i++)loop(i*tau/16+t*.09,true);
-
-    // Dotted streamlines fan out through the field beyond the central figure.
-    for(let k=-14;k<=14;k++){
-      const f=k/14;
-      ctx.fillStyle=ink(.48-.28*Math.abs(f));
-      const spacing=max(5.5,r*.027);
-      for(let j=-Math.ceil(w/spacing);j<=Math.ceil(w/spacing);j++){
-        const x=(j+(t*(1.9+.6*cos(f*4))%1))*spacing,a=x/r;
-        if(Math.abs(a)<.68) continue;
-        const v=Math.tanh(a*1.3);
-        const y=r*(f*(.21+.36*v*v)+.18*sin(a*2+f*2+t*.32)+.23*v);
-        square(x,y,min(1.55,(Math.abs(a)-.68)*2.7));
-      }
+    ctx.beginPath();
+    for(let i=6;i<length;i+=7){
+      ctx.moveTo(...sample(i/length,-r));
+      ctx.quadraticCurveTo(...sample((i-r*.57)/length),...sample(i/length,r));
     }
+    ctx.lineWidth=.72;ctx.strokeStyle=ink(.28);ctx.stroke();
     ctx.restore();
+    stroke(wall,ink(.72),1.65);
+    if(open){
+      const [x,y]=sample(1),[a,b]=sample(.96);
+      ctx.save();ctx.translate(x,y);ctx.rotate(Math.atan2(y-b,x-a));
+      ctx.beginPath();ctx.ellipse(0,0,r*.29,r,0,0,tau);
+      ctx.fillStyle=paper;ctx.fill();ctx.strokeStyle=ink(.8);ctx.lineWidth=1.7;ctx.stroke();
+      ctx.beginPath();ctx.ellipse(0,0,r*.21,r*.84,0,0,tau);ctx.fillStyle=ink(.56);ctx.fill();
+      ctx.restore();
+    }
+  }
+  function dot(x,y,size,a){
+    ctx.beginPath();ctx.arc(x,y,size,0,tau);ctx.fillStyle=ink(a);ctx.fill();
+  }
+  function blood(d,progress,spread,groups=3,size=2.5){
+    const {sample,length}=route(d);
+    for(let i=0;i<groups;i++){
+      for(let j=0;j<7;j++){
+        const u=((progress+i-j*.089+groups)%groups)/groups;
+        const [x,y]=sample(u,spread*sin(4*j+i*8+u*5)*(.44+.4*cos(j*7)));
+        const strength=min(1,u*12,(1-u)*10);
+        dot(x,y,size*(.73+.25*cos(j*2)),strength*(.96-.08*j));
+      }
+    }
+  }
+  // Interpolate pairs of cubic curves to lay a curved mesh over the myocardium.
+  function ribs(a,b,lines,alpha){
+    ctx.beginPath();
+    for(let i=0;i<=lines;i++){
+      const f=.5-.5*cos(i*PI/lines);
+      const p=a.map((v,k)=>v+(b[k]-v)*f);
+      ctx.moveTo(p[0],p[1]);ctx.bezierCurveTo(...p.slice(2));
+    }
+    ctx.lineWidth=.82;ctx.strokeStyle=ink(alpha);ctx.stroke();
+  }
+  function tissue(d,x,y,r,mesh){
+    const shape=new Path2D(d);
+    const g=ctx.createRadialGradient(x,y,r*.1,x,y,r);
+    g.addColorStop(0,'#f1f5f8');g.addColorStop(.55,'#dbe4ed');g.addColorStop(.84,'#bdcddd');g.addColorStop(1,'#99afc6');
+    ctx.fillStyle=g;ctx.fill(shape);
+    ctx.save();ctx.clip(shape);mesh();ctx.restore();
+    stroke(shape,ink(.82),1.9);
+  }
+  const aorta='M184 222 C179 133 208 78 265 78 C305 78 326 109 325 178';
+  const pulmonary='M218 234 C224 163 291 115 392 137';
+  const vena='M109 237 C119 172 99 137 105 72';
+  const branches=['M227 85 Q228 59 212 28','M263 74 Q261 45 267 14','M298 89 Q302 56 325 34'];
+  // Coronary arteries in the atrioventricular and anterior interventricular grooves.
+  const vessels=[
+    [6,'M191 210 C155 214 119 251 107 284 S80 344 94 384 Q98 399 117 414'],
+    [4,'M110 276 Q123 292 152 294 T197 320 Q209 328 225 329'],
+    [2,'M146 294 Q156 300 157 318 L166 328 M166 298 L181 295 Q197 297 209 307'],
+    [3.7,'M93 330 Q118 341 128 361 T173 397 Q197 409 210 432'],
+    [2,'M124 354 Q160 356 178 378 L197 386 M156 389 Q166 408 178 418 M100 398 L137 418'],
+    [5,'M270 201 Q280 219 316 225 Q345 229 368 252'],
+    [6.7,'M304 222 C316 251 290 271 298 306 C307 338 291 352 294 374 C301 412 318 419 305 456 Q301 475 322 499'],
+    [4,'M306 249 Q332 251 345 279 T384 319 L400 344'],
+    [2.2,'M345 279 L360 284 Q378 288 390 306 M370 309 Q371 332 381 342'],
+    [4.3,'M298 304 Q329 321 339 348 C347 371 370 382 369 414 L377 437'],
+    [2.2,'M336 343 Q366 352 378 370 L397 384 M355 376 Q345 387 356 411 L355 434'],
+    [3.8,'M298 405 Q321 404 331 426 T336 470'],
+    [2,'M330 426 L347 443 L360 475 M306 456 Q319 458 327 473'],
+    [4.1,'M300 264 Q274 278 253 271 T210 260 L196 263'],
+    [2.2,'M261 272 Q236 277 224 292 M236 265 L225 251 L211 247'],
+    [4.2,'M296 334 Q275 329 263 348 C246 370 215 351 199 364 L186 365'],
+    [2.1,'M269 340 Q255 331 246 332 L228 321 M237 359 L223 376 L207 382'],
+    [3.9,'M294 379 Q267 377 256 401 T225 423'],
+    [2.1,'M263 391 Q245 388 224 401 M272 382 Q255 378 248 381'],
+    [3.2,'M308 434 Q290 434 280 450 L262 461']
+  ];
+  // Cache the dense mesh in separate layers so each chamber can move independently.
+  const layers=new Map();
+  function layer(name,x,y,width,height,paint){
+    let buffer=layers.get(name);
+    if(!buffer){
+      const main=ctx, resolution=min(3,max(1,main.getTransform().a*1.45));
+      buffer=document.createElement('canvas');
+      buffer.width=Math.ceil(width*resolution);buffer.height=Math.ceil(height*resolution);
+      ctx=buffer.getContext('2d');
+      ctx.scale(buffer.width/width,buffer.height/height);ctx.translate(-x,-y);
+      ctx.lineJoin='round';ctx.lineCap='round';
+      try{paint()}finally{ctx=main}
+      layers.set(name,buffer);
+    }
+    ctx.drawImage(buffer,x,y,width,height);
+  }
+  function heart(beat,kick,flow){
+    ctx.lineJoin='round';ctx.lineCap='round';
+    // Posterior vessels and the superior vena cava.
+    layer('veins',20,45,410,415,()=>{
+    tube('M158 346 Q119 386 125 440',25);
+    tube('M236 164 Q157 136 48 166',20);
+    tube('M303 214 Q357 189 395 187',14);
+    tube('M322 241 Q367 218 406 222',13);
+    tube(vena,30);
+    });
+    blood('M105 56 C98 133 130 189 101 240',beat*.77,22,4,2.8);
+    ctx.save();ctx.translate(263,140);ctx.scale(1+.012*kick,1+.012*kick);ctx.translate(-263,-140);
+    layer('arch',130,0,250,270,()=>{
+      branches.forEach((d,i)=>tube(d,[15,12,13][i]));
+      tube(aorta,37,false);
+    });
+    blood(aorta,flow*1.42,27,4,3.6);
+    branches.forEach((d,i)=>blood(d,flow+i*.38,10,2,2.6));
+    layer('pulmonary',170,84,250,180,()=>tube(pulmonary,31));
+    blood(pulmonary,flow*1.65,23,4,3.45);
+    ctx.restore();
+    // The atria fill as the ventricles shorten.
+    ctx.save();ctx.translate(120,229);ctx.scale(1+.024*kick,1+.02*kick);ctx.translate(-120,-229);
+    layer('atrium',30,150,185,255,()=>tissue('M80 174 C58 190 40 229 45 276 C40 307 54 367 101 394 L157 298 Q171 236 204 212 C184 202 165 179 144 181 Q105 164 80 174Z',88,232,172,()=>{
+      ribs([37,149,65,210,169,185,200,220],[25,337,57,386,136,450,166,400],43,.31);
+      ribs([63,155,12,330,84,406,117,403],[192,169,89,252,122,400,157,425],24,.2);
+    }));
+    ctx.restore();
+    ctx.save();ctx.translate(235,196);ctx.rotate(-.038*kick);
+    ctx.scale(1-.082*kick,1-.091*kick);ctx.translate(-235,-196);
+    layer('ventricles',60,160,360,370,()=>{
+    tissue('M187 210 C217 193 240 186 273 196 C315 210 350 226 373 259 C407 305 414 381 396 439 C384 482 360 521 324 517 C290 515 255 493 211 478 C144 455 79 421 78 354 C76 305 119 245 187 210Z',211,308,263,()=>{
+      ribs([128,201,145,111,353,152,394,259],[28,384,77,477,283,575,388,524],72,.31);
+      ribs([93,208,-15,379,79,428,296,539],[328,183,474,288,441,486,326,530],63,.24);
+      ctx.save();ctx.globalAlpha=.13;
+      stroke('M299 218 Q281 258 290 302 T285 371 Q291 416 301 439 T312 502',navy,14);
+      ctx.restore();
+    });
+    // Left atrial appendage, visible over the root of the pulmonary artery.
+    tissue('M267 200 C282 185 300 181 318 174 C330 170 333 179 344 182 C357 186 350 199 362 204 Q372 211 366 227 L371 245 Q344 235 329 220 Q302 219 293 209 Q275 213 267 200Z',312,189,77,()=>{
+      ribs([275,171,297,130,365,182,370,205],[273,206,294,229,343,211,377,261],21,.34);
+      ribs([262,170,283,202,267,210,295,217],[339,161,380,193,352,206,379,253],16,.22);
+    });
+    for(const [width,d] of vessels)stroke(d,'#e2eaf2',width+2.6);
+    for(const [width,d] of vessels){
+      stroke(d,ink(.87),width);
+      if(width>3)stroke(d,'#acbfd2',width*.45);
+    }
+    });
+    for(const i of [0,6,9,15])blood(vessels[i][1],beat*.83,1,3,2);
+    ctx.restore();
+  }
+  function draw(t){
+    ctx.clearRect(0,0,w,h);grid(t);
+    const beat=t*1.08,p=beat%1;
+    const ramp=x=>{x=max(0,min(1,x));return x*x*(3-2*x)};
+    const kick=ramp((p-.09)/.2)*(1-ramp((p-.34)/.36));
+    const flow=Math.floor(beat)+.22*p+.78*ramp((p-.12)/.32);
+    const s=min(w/585,h/735);
+    ctx.save();ctx.translate(w*.5,h*.51);ctx.scale(s,s);ctx.translate(-226,-265);
+    glow(230,292,306,.085);
+    // Outgoing streams leave the arch and pulmonary trunk. Venous dots move inward.
+    const streams=[
+      ['M212 28 C144 -110 62 -45 -175 -148',1],
+      ['M267 14 Q275 -97 331 -219',1],
+      ['M325 34 Q391 -78 602 -120',1],
+      ['M392 137 C524 166 513 313 825 194',1],
+      ['M48 166 C-90 194 -137 153 -428 332',1],
+      ['M-368 25 C-100 84 110 -39 105 72',-1],
+      ['M-352 475 C-128 317 105 627 125 440',-1],
+      ['M868 439 C666 386 568 208 406 222',-1]
+    ];
+    for(const [d,dir] of streams){
+      const {length,sample}=route(d);
+      for(let j=-3;j<=3;j++){
+        const offset=(dir===1?flow:beat*.55)*58;
+        ctx.beginPath();
+        for(let i=offset%11;i<length;i+=11){
+          const u=i/length;
+          const [x,y]=sample(u,j*(2.6+min(10,i/18))+4*sin(i*.04+j+t)*min(1,i/100));
+          ctx.moveTo(x+1,y);ctx.arc(x,y,1,0,tau);
+        }
+        ctx.fillStyle=ink(.33*(1-Math.abs(j)*.16));ctx.fill();
+      }
+      blood(d,dir===1?flow:beat*.68,23,Math.ceil(length/99),2.85);
+    }
+    heart(beat,kick,flow);
+    ctx.restore();
+
     // Small, reproducible particle cloud with an orbiting core.
     const px=w*.146,py=h*.837,spread=min(w*.11,h*.12);
     glow(px,py,spread*1.45,.12);
@@ -2933,19 +3161,23 @@ if(firebaseConfig.apiKey.startsWith('YOUR_')){
   function layout(){
     cancelAnimationFrame(frame);
     const right=card?Math.ceil(card.getBoundingClientRect().right):0;
-    w=document.documentElement.clientWidth-right;
+    w=window.innerWidth-right;
     h=window.innerHeight;
     canvas.hidden=!card || !login.hidden || w<180 || h<240;
-    canvas.style.width=w+'px';
+    canvas.style.left=right+'px';
+    canvas.style.width=max(w,0)+'px';
     if(canvas.hidden || document.hidden || !canvas.getClientRects().length)return;
     scale=min(window.devicePixelRatio||1,2,Math.sqrt(2500000/(w*h)));
+    layers.clear();
     canvas.width=Math.round(w*scale);canvas.height=Math.round(h*scale);
     ctx.setTransform(canvas.width/w,0,0,canvas.height/h,0,0);
     unit=Math.round(max(22,min(42,w/24,h/20)));
     draw(elapsed);
     if(!still.matches){previous=performance.now();frame=requestAnimationFrame(animate)}
   }
-  const size=new ResizeObserver(layout);
+  const size=new ResizeObserver(()=>{
+    if(card && Math.ceil(card.getBoundingClientRect().right)!==parseInt(canvas.style.left,10))layout();
+  });
   function sync(){
     size.disconnect();
     card=app.querySelector('.anatomy')?.closest('.card');
