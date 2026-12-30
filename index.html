@@ -2315,7 +2315,47 @@ const sh=a=>{for(let i=a.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1
 let D=[],G=[],cnt=[],cur=null;
 let shufQ=false,sel=new Set(),size=0,Q=[],n=0,last=null,t0=0,tick=null,live=false;
 const L='ABCDEFGHIJKLMNOPQ';
-function clock(){const s=Math.floor(((finishedAt||Date.now())-t0)/1000),t=String(Math.floor(s/60)).padStart(2,'0')+':'+String(s%60).padStart(2,'0');$('tm').textContent='Time '+t;const nt=$('nbtime');if(nt)nt.textContent=t}
+let limitMinutes=0,deadline=0,timedOut=false;
+let itemSeconds=0,activeItem=null,itemUntil=0;
+function armItem(){
+ const x=Q[n];
+ if(!itemSeconds||submitted||!live||!x)return;
+ if(activeItem!==x){
+  if(activeItem)activeItem.msLeft=Math.max(0,itemUntil-Date.now());
+  activeItem=null;
+  if(!x.locked&&(exam||x.a===null)){activeItem=x;itemUntil=Date.now()+x.msLeft}
+ }
+}
+function itemDisplay(){
+ const el=$('questionClock');
+ if(!el||!itemSeconds||!live||!Q[n])return;
+ const x=Q[n],v=Math.max(0,Math.ceil((itemUntil-Date.now())/1000));
+ el.textContent=x.locked?'Time up - locked':submitted?'':activeItem!==x?'Answered':'Question: '+Math.floor(v/60)+':'+String(v%60).padStart(2,'0');
+ el.style.background=x.locked||(!submitted&&activeItem===x&&v<=10)?'#ffdd91':'#e0eef8'
+}
+function checkTimers(){
+ if(expireBlock())return true;
+ if(!live||submitted||!itemSeconds||!activeItem||Date.now()<itemUntil)return false;
+ activeItem.locked=true;activeItem.msLeft=0;activeItem=null;
+ for(let j=1;j<=Q.length;j++){
+  const i=(n+j)%Q.length,x=Q[i];
+  if(!x.locked&&(exam||x.a===null)){n=i;show();return true}
+ }
+ finishedAt=Date.now();submitted=true;end();return true
+}
+function expireBlock(){
+ if(!live||!deadline||submitted||Date.now()<deadline)return false;
+ timedOut=true;finishedAt=deadline;submitted=true;end();return true
+}
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)checkTimers()});
+window.addEventListener('focus',checkTimers);
+function clock(){itemDisplay();
+ const remaining=deadline&&!submitted;
+ const seconds=remaining?Math.max(0,Math.ceil((deadline-Date.now())/1000)):Math.floor(((finishedAt||Date.now())-t0)/1000);
+ const t=String(Math.floor(seconds/60)).padStart(2,'0')+':'+String(seconds%60).padStart(2,'0');
+ $('tm').textContent=(remaining?'Time left ':'Time ')+t;
+ const nt=$('nbtime');if(nt){nt.textContent=t;if(remaining&&seconds<=60){nt.style.background='#ffdd91';nt.style.color='#162e48';nt.style.fontWeight='bold'}}
+}
 function pool(){return D.filter(x=>sel.has(G.indexOf(x.g)))}
 
 const quizCard=([id,z])=>{const gs=[...new Set(z.D.map(x=>x.g))];return `<p><button class="bt qz" data-id="${id}" style="display:block;width:100%;text-align:left;padding:14px 16px"><span style="font-size:18px">${E(z.name)}</span><br><span style="font-weight:normal;font-size:14px">${z.topic?E(z.topic)+' &middot; ':''}${z.D.length} questions &middot; ${z.D[0]?.caseNo?'1 block':gs.length+' clinical focus'+(gs.length===1?'':'es')}</span></button></p>`};
@@ -2326,7 +2366,7 @@ function home(){
  $('app').innerHTML=`<div class="card"><h2 style="margin-top:0">Choose a quiz</h2><p>Each quiz has its own questions and focuses.</p><details class="anatomy" ${returnToAnatomy?'open':''}><summary class="bt"><span>Clinical Anatomy</span><small>${anatomyIds.length} quizzes &middot; ${anatomyIds.reduce((sum,id)=>sum+QUIZZES[id].D.length,0)} questions</small></summary><div class="subquizzes">${anatomyIds.map(id=>quizCard([id,QUIZZES[id]])).join('')}</div></details>${Object.entries(QUIZZES).filter(([id])=>!anatomyIds.includes(id)).map(quizCard).join('')}</div>`;
  document.querySelectorAll('.qz').forEach(b=>b.onclick=()=>openQuiz(b.dataset.id));
 }
-function openQuiz(id){
+function openQuiz(id){limitMinutes=0;itemSeconds=0;
  ensure(1);
  document.body.classList.add('inq');cur=id;D=QUIZZES[id].D;G=[];D.forEach(x=>{if(!G.includes(x.g))G.push(x.g)});cnt=G.map(g=>D.filter(x=>x.g===g).length);sel=new Set();Q=[];last=null;if(D[0]?.caseNo)size=0;
  $('h1').textContent=QUIZZES[id].name;setup();
@@ -2356,6 +2396,12 @@ function setup(){ const cases=!!D[0]?.caseNo;if(cases)sel=new Set(G.keys());
  <span aria-hidden="true"></span>
  <label for="tutor">Tutor</label><label for="assessment">Assessment</label>
  </div></fieldset><p>Questions per block</p><div class="sg">${[0,10,25,40,100].map(v=>`<button data-v="${v}" class="${size===v?'on':''}">${v||'All'}</button>`).join('')}</div>
+ <div style="margin:18px 0 12px"><label for="blockMinutes">Time limit per block (minutes)</label>
+ <input id="blockMinutes" type="number" min="1" max="1440" step="1" inputmode="numeric" placeholder="Untimed" value="${limitMinutes||''}" aria-describedby="limitNote" style="display:block;font:inherit;padding:8px 10px;width:9em;max-width:100%;box-sizing:border-box;margin:8px 0;border:1px solid #8795a3;border-radius:3px">
+ <small id="limitNote">Leave blank for no limit. When time runs out, the block submits automatically. Unanswered questions count as incorrect.</small></div>
+ <div style="margin:18px 0 12px"><label for="itemSeconds">Time limit per question (seconds)</label>
+ <input id="itemSeconds" type="number" min="1" step="1" max="86400" inputmode="numeric" placeholder="Untimed" value="${itemSeconds||''}" aria-describedby="itemNote" style="display:block;font:inherit;padding:8px 10px;width:9em;max-width:100%;box-sizing:border-box;margin:8px 0;border:1px solid #8795a3;border-radius:3px">
+ <small id="itemNote">Optional. Each question gets its own timer. Switching questions pauses the previous timer. When time runs out, your answer locks and the quiz advances. In Tutor mode, answering stops that timer so you can read the explanation.</small></div>
  <p><label><input type="checkbox" id="sq" ${shufQ?'checked':''}> Shuffle question order</label></p>
  <p><span id="cnt"></span>${cases?"</p>":` <button class="sg" style="border:0;background:none;color:#16365c;text-decoration:underline;cursor:pointer" id="all">Select all</button> <button style="border:0;background:none;color:#16365c;text-decoration:underline;cursor:pointer" id="none">Clear</button></p>
  <div class="chips">${G.map((g,k)=>`<label><input type="checkbox" data-k="${k}" ${sel.has(k)?'checked':''}><span>${E(g)} (${cnt[k]})</span></label>`).join('')}</div>`}<p><button class="bt" id="go">Start block</button></p></div>`;
@@ -2365,13 +2411,13 @@ function setup(){ const cases=!!D[0]?.caseNo;if(cases)sel=new Set(G.keys());
  document.querySelectorAll('.sg button[data-v]').forEach(b=>b.onclick=()=>{size=+b.dataset.v;document.querySelectorAll('.sg button[data-v]').forEach(c=>c.classList.toggle('on',c===b));u()});
  document.querySelectorAll('.chips input').forEach(c=>c.onchange=()=>{c.checked?sel.add(+c.dataset.k):sel.delete(+c.dataset.k);u()});
  const all=v=>{sel=v?new Set(G.map((_,k)=>k)):new Set();document.querySelectorAll('.chips input').forEach(c=>c.checked=v);u()};
- if(!cases){$('all').onclick=()=>all(1);$('none').onclick=()=>all(0);}$('sq').onchange=e=>{shufQ=e.target.checked};$('go').onclick=()=>start(pool(),size);u();
+ if(!cases){$('all').onclick=()=>all(1);$('none').onclick=()=>all(0);}$('sq').onchange=e=>{shufQ=e.target.checked};$('go').onclick=()=>{const field=$('blockMinutes');const single=$('itemSeconds');if(!field.reportValidity()||!single.reportValidity())return;itemSeconds=Number(single.value)||0;limitMinutes=Number(field.value);start(pool(),size)};u();
 }
 function start(p,lim,re){
  ensure(2);submitted=false;finishedAt=0;
  if(!re)last={p,lim};
  let a=p.map((x,i)=>({...x,o:x.ns?[...x.ns]:sh([x.c,...x.w]),a:null,m:false,i,hl:null,st:null,note:''}));if(lim&&a.length>lim){a=sh(a).slice(0,lim);if(!shufQ)a.sort((u,v)=>u.i-v.i)}else if(shufQ)sh(a);
- Q=a;n=0;t0=Date.now();clearInterval(tick);tick=setInterval(clock,1000);clock();live=true;$('mk').hidden=false;show();
+ activeItem=null;for(const q of a){q.locked=false;q.msLeft=itemSeconds*1000}Q=a;n=0;t0=Date.now();timedOut=false;deadline=limitMinutes?t0+limitMinutes*60000:0;clearInterval(tick);live=true;tick=setInterval(()=>{if(!checkTimers())clock()},(deadline||itemSeconds)?200:1000);armItem();clock();$('mk').hidden=false;show();
 }
 /* ===== NBME-style question screen ===== */
 const NB_LABS=[{"n":"Serum","h":["Serum","Reference Range","SI Reference"],"r":[["r","Alanine aminotransferase (ALT)","10–40 U/L","10–40 U/L"],["r","Aspartate aminotransferase (AST)","12–38 U/L","12–38 U/L"],["r","Alkaline phosphatase","25–100 U/L","25–100 U/L"],["r","Amylase","25–125 U/L","25–125 U/L"],["r","Bilirubin, total // direct","0.1–1.0 mg/dL // 0.0–0.3 mg/dL","2–17 µmol/L // 0–5 µmol/L"],["r","Calcium","8.4–10.2 mg/dL","2.1–2.6 mmol/L"],["h","Cholesterol"],["g","Total","Normal: <200 mg/dL // High: >240 mg/dL","<5.2 mmol/L // >6.2 mmol/L"],["g","HDL","40–60 mg/dL","1.0–1.6 mmol/L"],["g","LDL","<160 mg/dL","<4.2 mmol/L"],["r","Triglycerides","Normal: <150 mg/dL // Borderline: 151–199 mg/dL","<1.70 mmol/L // 1.71–2.25 mmol/L"],["r","Cortisol","0800 h: 5–23 µg/dL // 1600 h: 3–15 µg/dL","138–635 nmol/L // 82–413 nmol/L"],["g","2000 h: <50% of 0800 h","Fraction of 0800 h: <0.50"],["r","Creatine kinase","Male: 25–90 U/L","25–90 U/L"],["g","Female: 10–70 U/L","10–70 U/L"],["r","Creatinine","0.6–1.2 mg/dL","53–106 µmol/L"],["r","Urea nitrogen","7–18 mg/dL","2.5–6.4 mmol/L"],["r","Creatinine clearance","Male: 97–137 mL/min","97–137 mL/min"],["g","Female: 88–128 mL/min","88–128 mL/min"],["h","Electrolytes, serum"],["g","Sodium (Na⁺ )","136–146 mEq/L","136–146 mmol/L"],["g","Potassium (K⁺ )","3.5–5.0 mEq/L","3.5–5.0 mmol/L"],["g","Chloride (Cl⁻ )","95–105 mEq/L","95–105 mmol/L"],["g","Bicarbonate (HCO₃⁻ )","22–28 mEq/L","22–28 mmol/L"],["g","Magnesium (Mg²⁺ )","1.5–2.0 mg/dL","0.75–1.0 mmol/L"],["r","Ferritin","Male: 20–250 ng/mL","20–250 µg/L"],["g","Female: 10–120 ng/mL","10–120 µg/L"],["r","Follicle-stimulating hormone","Male: 4–25 mIU/mL","4–25 U/L"],["g","Female: premenopause 4–30 mIU/mL","4–30 U/L"],["g","midcycle peak 10–90 mIU/mL","10–90 U/L"],["g","postmenopause 40–250 mIU/mL","40–250 U/L"],["r","Glucose","Fasting: 70–100 mg/dL","3.8–5.6 mmol/L"],["g","Random, non-fasting: <140 mg/dL","<7.77 mmol/L"],["r","Growth hormone - arginine stimulation","Fasting: <5 ng/mL","<5 µg/L"],["g","Provocative stimuli: >7 ng/mL",">7 µg/L"],["r","Iron","Male: 65–175 µg/dL","11.6–31.3 µmol/L"],["g","Female: 50–170 µg/dL","9.0–30.4 µmol/L"],["r","Total iron-binding capacity","250–400 µg/dL","44.8–71.6 µmol/L"],["r","Transferrin","200–360 mg/dL","2.0–3.6 g/L"],["r","Lactate dehydrogenase","45–200 U/L","45–200 U/L"],["r","Lipase","13–60 U/L","13–60 U/L"],["r","Luteinizing hormone","Male: 6–23 mIU/mL","6–23 U/L"],["g","Female: follicular phase 5–30 mIU/mL","5–30 IU/L"],["g","midcycle 75–150 mIU/mL","75–150 IU/L"],["g","postmenopause 30–200 mIU/mL","30–200 IU/L"],["r","Osmolality","275–295 mOsmol/kg H₂ O","275–295 mOsmol/kg H₂ O"],["r","Intact parathyroid hormone (PTH)","10–60 pg/mL","10–60 ng/L"],["r","Phosphorus (inorganic)","3.0–4.5 mg/dL","1.0–1.5 mmol/L"],["r","Prolactin (hPRL)","Male: <17 ng/mL","<17 µg/L"],["g","Female: <25 ng/mL","<25 µg/L"],["h","Proteins"],["g","Total","6.0–7.8 g/dL","60–78 g/L"],["g","Albumin","3.5–5.5 g/dL","35–55 g/L"],["g","Globulin","2.3–3.5 g/dL","23–35 g/L"],["r","Troponin I","≤0.04 ng/mL","≤0.04 µg/L"],["r","TSH","0.4–4.0 μU/mL","0.4–4.0 mIU/L"],["r","Thyroidal iodine (¹²3 I) uptake","8%–30% of administered dose/24 h","0.08–0.30/24 h"],["r","Thyroxine (T₄ )","5–12 µg/dL","64–155 nmol/L"],["r","Free T₄","0.9–1.7 ng/dL","12.0–21.9 pmol/L"],["r","Triiodothyronine (T₃ ) (RIA)","100–200 ng/dL","1.5–3.1 nmol/L"],["r","Triiodothyronine (T₃ ) resin uptake","25%–35%","0.25–0.35"],["r","Uric acid","3.0–8.2 mg/dL","0.18–0.48 mmol/L"],["h","Immunoglobulins"],["g","IgA","76–390 mg/dL","0.76–3.90 g/L"],["g","IgE","0–380 IU/mL","0–380 kIU/L"],["g","IgG","650–1500 mg/dL","6.5–15.0 g/L"],["g","IgM","50–300 mg/dL","0.5–3.0 g/L"],["h","Gases, arterial blood (room air)"],["g","pH","7.35–7.45","[H⁺ ] 36–44 nmol/L"],["g","Pco₂","33–45 mm Hg","4.4–5.9 kPa"],["g","Po₂","75–105 mm Hg","10.0–14.0 kPa"]]},{"n":"Cerebrospinal","h":["Cerebrospinal Fluid","Reference Range","SI Reference"],"r":[["r","Cell count","0–5/mm³","0–5 x 10⁶ /L"],["r","Chloride","118–132 mEq/L","118–132 mmol/L"],["r","Gamma globulin","3%–12% total proteins","0.03–0.12"],["r","Glucose","40–70 mg/dL","2.2–3.9 mmol/L"],["r","Pressure","70–180 mm H₂ O","70–180 mm H₂ O"],["r","Proteins, total","<40 mg/dL","<0.40 g/L"]]},{"n":"Blood","h":["Hematologic","Reference Range","SI Reference"],"r":[["r","Erythrocyte count (RBC)","Male: 4.3–5.9 million/mm³","4.3–5.9 x 10¹² /L"],["g","Female: 3.5–5.5 million/mm³","3.5–5.5 x 10¹² /L"],["r","Erythrocyte sedimentation rate (Westergren)","Male: 0–15 mm/h","0–15 mm/h"],["g","Female: 0–20 mm/h","0–20 mm/h"],["r","Hematocrit","Male: 41%–53%","0.41–0.53"],["g","Female: 36%–46%","0.36–0.46"],["r","Hemoglobin, blood","Male: 13.5–17.5 g/dL","135–175 g/L"],["g","Female: 12.0–16.0 g/dL","120–160 g/L"],["r","Hemoglobin A₁c","≤6%","≤42 mmol/mol"],["r","Leukocyte count (WBC)","4500–11,000/mm³","4.5–11.0 x 10⁹ /L"],["r","Neutrophils, segmented","54%–62%","0.54–0.62"],["r","Neutrophils, bands","3%–5%","0.03–0.05"],["r","Eosinophils","1%–3%","0.01–0.03"],["r","Basophils","0%–0.75%","0.00–0.0075"],["r","Lymphocytes","25%–33%","0.25–0.33"],["r","Monocytes","3%–7%","0.03–0.07"],["r","CD4+ T-lymphocyte count","≥500/mm³","≥0.5 x 10⁹ /L"],["r","Platelet count","150,000–400,000/mm³","150–400 x 10⁹ /L"],["r","Reticulocyte count","0.5%–1.5%","0.005–0.015"],["r","D-Dimer","≤250 ng/mL","≤1.4 nmol/L"],["r","Partial thromboplastin time (aPTT) (activated)","25–40 seconds","25–40 seconds"],["r","Prothrombin time (PT)","11–15 seconds","11–15 seconds"],["r","Mean corpuscular hemoglobin (MCH)","25–35 pg/cell","0.39–0.54 fmol/cell"],["r","Mean corpuscular hemoglobin concentration (MCHC)","31%–36% Hb/cell","4.8–5.6 mmol Hb/L"],["r","Mean corpuscular volume (MCV)","80–100 µm³","80–100 fL"],["h","Volume"],["g","Plasma","Male: 25–43 mL/kg","0.025–0.043 L/kg"],["g","Female: 28–45 mL/kg","0.028–0.045 L/kg"],["g","Red cell","Male: 20–36 mL/kg","0.020–0.036 L/kg"],["g","Female: 19–31 mL/kg","0.019–0.031 L/kg"]]},{"n":"Urine and BMI","h":["Urine","Reference Range","SI Reference"],"r":[["r","Calcium","100–300 mg/24 h","2.5–7.5 mmol/24 h"],["r","Osmolality","50–1200 mOsmol/kg H₂ O","50–1200 mOsmol/kg H₂ O"],["r","Oxalate","8–40 µg/mL","90–445 µmol/L"],["r","Proteins, total","<150 mg/24 h","<0.15 g/24 h"],["r","17-Hydroxycorticosteroids","Male: 3.0–10.0 mg/24 h","8.2–27.6 µmol/24 h"],["g","Female: 2.0–8.0 mg/24 h","5.5–22.0 µmol/24 h"],["r","17-Ketosteroids, total","Male: 8–20 mg/24 h","28–70 µmol/24 h"],["g","Female: 6–15 mg/24 h","21–52 µmol/24 h"],["r","Body Mass Index (BMI)","Adult: 19–25 kg/m²"]]}];
@@ -2406,7 +2452,7 @@ function nbSel(){
   const e=r.compareBoundaryPoints(Range.END_TO_END,er)>=0?el.textContent.length:offIn(el,r.endContainer,r.endOffset);
   if(e>s){addR(x.hl[el.dataset.p],s,e);did=true}
  });
- if(!submitted&&(testing()||x.a===null))document.querySelectorAll('#nb-opts .nb-opt').forEach(el=>{if(+el.dataset.k!==x.a&&r.intersectsNode(el)){x.st[+el.dataset.k]=1;did=true}});
+ if(!submitted&&!x.locked&&(testing()||x.a===null))document.querySelectorAll('#nb-opts .nb-opt').forEach(el=>{if(+el.dataset.k!==x.a&&r.intersectsNode(el)){x.st[+el.dataset.k]=1;did=true}});
  if(did){sel.removeAllRanges();paintStem();paintOpts()}
  return did;
 }
@@ -2452,7 +2498,7 @@ function paintPanel(){
 function renderData([heads,...rows]){
  return '<div class="quiz-data" tabindex="0" role="region" aria-label="Question data"><table><thead><tr>'+heads.map(h=>'<th scope="col">'+E(h)+'</th>').join('')+'</tr></thead><tbody>'+rows.map(([h,...cells])=>'<tr><th scope="row">'+E(h)+'</th>'+cells.map(v=>'<td>'+E(v)+'</td>').join('')+'</tr>').join('')+'</tbody></table></div>';
 }
-function show(){
+function show(){armItem();
  const x=Q[n];if(!x.hl){x.hl={p:[],q:[]};x.st={};x.note=x.note||''}
  document.body.classList.add('nbme');
  $('h2').textContent='Item '+(n+1)+' of '+Q.length;
@@ -2462,13 +2508,13 @@ function show(){
  <div class="nb-ctr"><button class="nb-ib" id="pv" ${n?'':'disabled'}>${IC.prev}<span>Previous</span></button><button class="nb-ib" id="nx" ${n<Q.length-1?'':'disabled'}>${IC.next}<span>Next</span></button></div>
  <div class="nb-tools"><button class="nb-ib" data-t="labs">${IC.lab}<span>Lab Values</span></button><button class="nb-ib" data-t="notes">${IC.notes}<span>Notes</span></button><button class="nb-ib" data-t="calc">${IC.calc}<span>Calculator</span></button><button class="nb-ib" id="nb-inv">${IC.inv}<span>Reverse Color</span></button>
  <div class="nb-zoom"><div><button data-z="1">A</button><button data-z="2">A</button><button data-z="3">A</button></div><span>Text Zoom</span></div></div></header>
- <article class="nb-art" id="nb-art"><span class="ctx">${x.caseNo?'Clinical Case '+x.caseNo:'Clinical Focus '+E(x.g)}</span><div id="nb-stem"></div>${x.img?`<p><img src="${x.img}" alt="${E(x.alt||'Radiograph of the skull')}" style="max-width:100%;height:auto;border-radius:6px"></p>`:''}${x.dataTable?renderData(x.dataTable):''}<div id="nb-opts"></div><div id="ex"></div></article>
- <footer class="nb-bot"><div class="nb-box">Time Elapsed:&nbsp;<span id="nbtime">00:00</span><br>Answered:&nbsp;<span id="nbans"></span></div><button class="nb-ib" id="eb">${IC.stop}<span>${submitted?'Summary':exam?'Submit block':'End Block'}</span></button></footer>
+ <article class="nb-art" id="nb-art">${itemSeconds&&(!submitted||x.locked)?'<div id="questionClock" role="timer" style="position:sticky;top:0;z-index:3;display:table;margin:0 0 8px auto;padding:5px 10px;border-radius:5px;color:#123452;font:bold 15px Arial;font-variant-numeric:tabular-nums"></div>':''}<span class="ctx">${x.caseNo?'Clinical Case '+x.caseNo:'Clinical Focus '+E(x.g)}</span><div id="nb-stem"></div>${x.img?`<p><img src="${x.img}" alt="${E(x.alt||'Radiograph of the skull')}" style="max-width:100%;height:auto;border-radius:6px"></p>`:''}${x.dataTable?renderData(x.dataTable):''}<div id="nb-opts"></div><div id="ex"></div></article>
+ <footer class="nb-bot"><div class="nb-box">${deadline&&!submitted?'Time Left':'Time Elapsed'}:&nbsp;<span id="nbtime">00:00</span><br>Answered:&nbsp;<span id="nbans"></span></div><button class="nb-ib" id="eb">${IC.stop}<span>${submitted?'Summary':exam?'Submit block':'End Block'}</span></button></footer>
  <section class="nb-panel" id="nb-panel" hidden></section></div>`;
  paintStem();paintOpts();paintNav();paintBot();nbApply();paintPanel();clock();
- $('pv').onclick=()=>{if(n>0){n--;show()}};$('nx').onclick=()=>{if(n<Q.length-1){n++;show()}};$('eb').onclick=end;
+ $('pv').onclick=()=>{if(n>0&&!checkTimers()){n--;show()}};$('nx').onclick=()=>{if(n<Q.length-1&&!checkTimers()){n++;show()}};$('eb').onclick=end;
  $('nb-mk').onchange=e=>{Q[n].m=e.target.checked;paintNav()};
- $('nb-nav').onclick=e=>{const li=e.target.closest('li');if(li){n=+li.dataset.i;show()}};
+ $('nb-nav').onclick=e=>{const li=e.target.closest('li');if(li&&!checkTimers()){n=+li.dataset.i;show()}};
  document.querySelectorAll('.nb-tools [data-t]').forEach(b=>b.onclick=()=>{nbP=nbP===b.dataset.t?null:b.dataset.t;paintPanel()});
  $('nb-inv').onclick=()=>{nbInv=!nbInv;nbApply()};
  document.querySelectorAll('.nb-zoom button').forEach(b=>b.onclick=()=>{nbZ=+b.dataset.z;nbApply()});
@@ -2480,7 +2526,7 @@ function show(){
   if(m){const el=m.closest('[data-p]');Q[n].hl[el.dataset.p].splice(+m.dataset.i,1);paintStem();return}
   const o=e.target.closest('.nb-opt');if(!o)return;
   const k=+o.dataset.k,q=Q[n];
-  if(submitted)return;
+  if(submitted||q.locked)return;
   if(q.st[k]){delete q.st[k];paintOpts();return}
   pick(k);
  };
@@ -2488,9 +2534,9 @@ function show(){
  if(submitted||(!exam&&x.a!==null))reveal();
  art.scrollTop=0;
 }
-function pick(k){const x=Q[n];if(submitted||(!exam&&x.a!==null))return;
+function pick(k){if(checkTimers()||Q[n].locked)return;const x=Q[n];if(submitted||(!exam&&x.a!==null))return;
  if(x.st)delete x.st[k];
- x.a=k;paintOpts();
+ x.a=k;if(!exam&&itemSeconds){activeItem=null;itemDisplay()}paintOpts();
  if(testing()){paintNav();paintBot();return}
  reveal();paintNav();paintBot();const e=document.querySelector('#ex .ex');if(e)e.scrollIntoView({behavior:'smooth',block:'nearest'})}
 function reveal(){
@@ -2645,23 +2691,23 @@ async function saveReport(ended){
  }catch(err){console.error(err);status.textContent='Could not create the PDF. Please try again.'}
  finally{button.disabled=false}
 }
-function end(){
+function end(){if(checkTimers())return;
  if(testing()){
   const left=Q.filter(x=>x.a===null).length;
-  if(!confirm('Submit assessment? '+(Q.length-left)+' of '+Q.length+' answered.'+(left?' '+left+' unanswered will count as incorrect.':'')+' You cannot change answers after submission.'))return;
+  const accepted=confirm('Submit assessment? '+(Q.length-left)+' of '+Q.length+' answered.'+(left?' '+left+' unanswered will count as incorrect.':'')+' You cannot change answers after submission.');if(checkTimers()||!accepted)return;
   finishedAt=Date.now();submitted=true;clock();
  }
- const ended=finishedAt||Date.now();clock();
+ if((deadline||itemSeconds)&&!submitted){finishedAt=Date.now();submitted=true} const ended=finishedAt||Date.now();clock();
  nbOff();live=false;clearInterval(tick);const done=Q.filter(x=>x.a!==null),ok=done.filter(x=>x.o[x.a]===x.c),miss=Q.filter(x=>x.a===null?submitted:x.o[x.a]!==x.c),by={};miss.forEach(x=>by[x.g]=(by[x.g]||0)+1);
  $('mk').hidden=true;$('h2').textContent='Block summary';$('ft').innerHTML='<span></span>';
- $('app').innerHTML=`<div class="card"><h2 style="margin-top:0">Score: ${ok.length} / ${Q.length} (${Math.round(100*ok.length/Q.length)}%)</h2><p>${done.length} answered (${done.length?Math.round(100*ok.length/done.length):0}% correct), ${Q.length-done.length} unanswered. ${$('tm').textContent}</p><p><button class="bt" id="saveReport">Download PDF report</button> <small id="pdfStatus" role="status">Includes answers and explanations</small></p>${miss.length?'<p><b>Review these focuses</b></p>'+Object.entries(by).sort((a,b)=>b[1]-a[1]).map(([g,c])=>`<p style="margin:3px 0">${c} missed: ${E(g)}</p>`).join(''):''}
+ $('app').innerHTML=`<div class="card"><h2 style="margin-top:0">${timedOut?'Time expired - ':''}Score: ${ok.length} / ${Q.length} (${Math.round(100*ok.length/Q.length)}%)</h2><p>${done.length} answered (${done.length?Math.round(100*ok.length/done.length):0}% correct), ${Q.length-done.length} unanswered. ${itemSeconds?Q.filter(q=>q.locked).length+' timed out. ':''}${$('tm').textContent}</p><p><button class="bt" id="saveReport">Download PDF report</button> <small id="pdfStatus" role="status">Includes answers and explanations</small></p>${miss.length?'<p><b>Review these focuses</b></p>'+Object.entries(by).sort((a,b)=>b[1]-a[1]).map(([g,c])=>`<p style="margin:3px 0">${c} missed: ${E(g)}</p>`).join(''):''}
  <p>${miss.length?'<button class="bt" id="rm">Retry '+miss.length+' missed</button> ':''}<button class="bt" id="ag">New block</button> <button class="bt" id="rv">${submitted?'Review answers':'Review items'}</button> <button class="bt" id="bk">Change mode or focuses</button></p></div>`;
  $('saveReport').onclick=()=>saveReport(ended);
  if(miss.length)$('rm').onclick=()=>start(miss.slice(),0,true);
  $('ag').onclick=()=>start(last.p,last.lim);$('bk').onclick=()=>{if(hl>1)history.back();else setup()};$('rv').onclick=()=>{live=true;$('mk').hidden=false;n=0;show()};
 }
 $('mk').onclick=()=>{Q[n].m=!Q[n].m;show()};$('hm').onclick=goHome;
-document.addEventListener('keydown',e=>{if(!live||!Q.length||e.target.tagName==='TEXTAREA')return;const k='abcdef123456'.indexOf(e.key.toLowerCase());if(k>=0){if(k%6<Q[n].o.length)pick(k%6)}else if(e.key==='ArrowRight'&&n<Q.length-1){n++;show()}else if(e.key==='ArrowLeft'&&n>0){n--;show()}});
+document.addEventListener('keydown',e=>{if(!live||!Q.length||e.target.tagName==='TEXTAREA'||checkTimers())return;const k='abcdef123456'.indexOf(e.key.toLowerCase());if(k>=0){if(k%6<Q[n].o.length)pick(k%6)}else if(e.key==='ArrowRight'&&n<Q.length-1){n++;show()}else if(e.key==='ArrowLeft'&&n>0){n--;show()}});
 window.startQuiz=home;window.hasProgress=()=>live&&Q.some(x=>x.a!==null);
 window.stopQuiz=()=>{nbOff();document.body.classList.remove('inq');live=false;clearInterval(tick);Q=[];$('app').innerHTML='';$('h1').textContent='RxQuizz';$('h2').textContent='';$('tm').textContent='';$('mk').hidden=true;$('hm').hidden=true;$('ft').innerHTML='<span></span>'};
 </script>
