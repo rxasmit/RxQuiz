@@ -2318,7 +2318,7 @@ const L='ABCDEFGHIJKLMNOPQ';
 function clock(){const s=Math.floor(((finishedAt||Date.now())-t0)/1000),t=String(Math.floor(s/60)).padStart(2,'0')+':'+String(s%60).padStart(2,'0');$('tm').textContent='Time '+t;const nt=$('nbtime');if(nt)nt.textContent=t}
 function pool(){return D.filter(x=>sel.has(G.indexOf(x.g)))}
 
-const quizCard=([id,z])=>{const gs=[...new Set(z.D.map(x=>x.g))];return `<p><button class="bt qz" data-id="${id}" style="display:block;width:100%;text-align:left;padding:14px 16px"><span style="font-size:18px">${E(z.name)}</span><br><span style="font-weight:normal;font-size:14px">${z.topic?E(z.topic)+' &middot; ':''}${z.D.length} questions &middot; ${gs.length} clinical focus${gs.length===1?'':'es'}</span></button></p>`};
+const quizCard=([id,z])=>{const gs=[...new Set(z.D.map(x=>x.g))];return `<p><button class="bt qz" data-id="${id}" style="display:block;width:100%;text-align:left;padding:14px 16px"><span style="font-size:18px">${E(z.name)}</span><br><span style="font-weight:normal;font-size:14px">${z.topic?E(z.topic)+' &middot; ':''}${z.D.length} questions &middot; ${z.D[0]?.caseNo?'1 block':gs.length+' clinical focus'+(gs.length===1?'':'es')}</span></button></p>`};
 const anatomyIds=['thorax', 'thoraxcases', 'headneck', 'headneckcases', 'headneckchapter', 'headneckchaptercases', 'abdomen', 'abdomencases', 'pelvis', 'pelviscases'];
 function home(){
  const returnToAnatomy=anatomyIds.includes(cur);
@@ -2328,7 +2328,7 @@ function home(){
 }
 function openQuiz(id){
  ensure(1);
- document.body.classList.add('inq');cur=id;D=QUIZZES[id].D;G=[];D.forEach(x=>{if(!G.includes(x.g))G.push(x.g)});cnt=G.map(g=>D.filter(x=>x.g===g).length);sel=new Set();Q=[];last=null;
+ document.body.classList.add('inq');cur=id;D=QUIZZES[id].D;G=[];D.forEach(x=>{if(!G.includes(x.g))G.push(x.g)});cnt=G.map(g=>D.filter(x=>x.g===g).length);sel=new Set();Q=[];last=null;if(D[0]?.caseNo)size=0;
  $('h1').textContent=QUIZZES[id].name;setup();
 }
 let hl=0,skipC=false;
@@ -2346,7 +2346,7 @@ const testing=()=>exam&&!submitted;
 function modeHint(){
  $('ft').textContent=exam?'Assessment mode · Change answers until you submit. Results appear afterward.':'Tutor mode · See answers and explanations immediately.';
 }
-function setup(){
+function setup(){ const cases=!!D[0]?.caseNo;if(cases)sel=new Set(G.keys());
  nbOff();live=false;clearInterval(tick);$('h2').textContent='';$('tm').textContent='';$('mk').hidden=true;$('hm').hidden=false;modeHint();
  $('app').innerHTML=`<div class="card"><h2 style="margin-top:0">Create block</h2>
  <fieldset class="mode-choice"><legend>Mode</legend>
@@ -2357,15 +2357,15 @@ function setup(){
  <label for="tutor">Tutor</label><label for="assessment">Assessment</label>
  </div></fieldset><p>Questions per block</p><div class="sg">${[0,10,25,40,100].map(v=>`<button data-v="${v}" class="${size===v?'on':''}">${v||'All'}</button>`).join('')}</div>
  <p><label><input type="checkbox" id="sq" ${shufQ?'checked':''}> Shuffle question order</label></p>
- <p><span id="cnt"></span> <button class="sg" style="border:0;background:none;color:#16365c;text-decoration:underline;cursor:pointer" id="all">Select all</button> <button style="border:0;background:none;color:#16365c;text-decoration:underline;cursor:pointer" id="none">Clear</button></p>
- <div class="chips">${G.map((g,k)=>`<label><input type="checkbox" data-k="${k}" ${sel.has(k)?'checked':''}><span>${E(g)} (${cnt[k]})</span></label>`).join('')}</div><p><button class="bt" id="go">Start block</button></p></div>`;
+ <p><span id="cnt"></span>${cases?"</p>":` <button class="sg" style="border:0;background:none;color:#16365c;text-decoration:underline;cursor:pointer" id="all">Select all</button> <button style="border:0;background:none;color:#16365c;text-decoration:underline;cursor:pointer" id="none">Clear</button></p>
+ <div class="chips">${G.map((g,k)=>`<label><input type="checkbox" data-k="${k}" ${sel.has(k)?'checked':''}><span>${E(g)} (${cnt[k]})</span></label>`).join('')}</div>`}<p><button class="bt" id="go">Start block</button></p></div>`;
  $('assessment').onchange=()=>{exam=true;modeHint()};
  $('tutor').onchange=()=>{exam=false;modeHint()};
- const u=()=>{const m=pool().length;$('cnt').textContent=sel.size+' of '+G.length+' focuses, '+m+' questions.';$('go').disabled=!m};
- document.querySelectorAll('.sg button[data-v]').forEach(b=>b.onclick=()=>{size=+b.dataset.v;document.querySelectorAll('.sg button[data-v]').forEach(c=>c.classList.toggle('on',c===b))});
+ const u=()=>{const m=pool().length;$('cnt').textContent=cases?(size&&size<m?size+' of '+m+' cases selected.':'All '+m+' cases selected.'):sel.size+' of '+G.length+' focuses, '+m+' questions.';$('go').disabled=!m};
+ document.querySelectorAll('.sg button[data-v]').forEach(b=>b.onclick=()=>{size=+b.dataset.v;document.querySelectorAll('.sg button[data-v]').forEach(c=>c.classList.toggle('on',c===b));u()});
  document.querySelectorAll('.chips input').forEach(c=>c.onchange=()=>{c.checked?sel.add(+c.dataset.k):sel.delete(+c.dataset.k);u()});
  const all=v=>{sel=v?new Set(G.map((_,k)=>k)):new Set();document.querySelectorAll('.chips input').forEach(c=>c.checked=v);u()};
- $('all').onclick=()=>all(1);$('none').onclick=()=>all(0);$('sq').onchange=e=>{shufQ=e.target.checked};$('go').onclick=()=>start(pool(),size);u();
+ if(!cases){$('all').onclick=()=>all(1);$('none').onclick=()=>all(0);}$('sq').onchange=e=>{shufQ=e.target.checked};$('go').onclick=()=>start(pool(),size);u();
 }
 function start(p,lim,re){
  ensure(2);submitted=false;finishedAt=0;
